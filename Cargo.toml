@@ -10,6 +10,8 @@ truck-shapeops = "0.4"
 convexhull3d = "0.5"
 crc32fast = "1"
 flate2 = "1"
+truck-stepio = "0.3"
+truck-topology = "0.6"
 
 [profile.release]
 opt-level = 3

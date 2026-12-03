@@ -1260,6 +1260,97 @@ pub fn write_shells_3mf(shells: &[Vec<[[f32; 3]; 3]>], path: &str, name: &str) -
   )
 }
 
+/// Writes a shape as a STEP file (AP214 B-rep), one body per shell of the
+/// shape. With `mirror` the shape is mirrored in x.
+///
+/// The bodies are the convex pieces the case is built from: they overlap and
+/// are not merged into one body, just as in the STL files. Most CAD programs
+/// can combine them (a union of all bodies) if a single body is needed.
+///
+/// Pieces bounded by planes and straight edges are written exactly. Pieces
+/// that went through a boolean cut have intersection curves, which the STEP
+/// writer of Truck does not handle; those are written as flat facets, from the
+/// same (cleaned up) triangles as the STL files.
+pub fn write_shape_step(shape: &Shape, path: &str, mirror: bool, name: &str) -> std::io::Result<()> {
+  use truck_stepio::out;
+  let flip = Matrix4::from_nonuniform_scale(-1.0, 1.0, 1.0);
+  let exact = |shell: &Shell| {
+    shell.edge_iter().all(|e| !matches!(e.curve(), Curve::IntersectionCurve(_)))
+      && shell.face_iter().all(|f| matches!(f.surface(), Surface::Plane(_)))
+  };
+  let mut shells: Vec<Shell> = Vec::new();
+  for solid in &shape.solids {
+    for shell in solid.boundaries() {
+      if exact(shell) {
+        if mirror {
+          // A mirror turns the faces inside out; turn them back.
+          let mut mirrored = builder::transformed(shell, flip);
+          mirrored.face_iter_mut().for_each(|f| {
+            f.invert();
+          });
+          shells.push(mirrored);
+        } else {
+          shells.push(shell.clone());
+        }
+      } else {
+        let mut triangles = welded_triangles(shell);
+        if mirror {
+          for [a, b, c] in triangles.iter_mut() {
+            a[0] = -a[0];
+            b[0] = -b[0];
+            c[0] = -c[0];
+            std::mem::swap(b, c);
+          }
+        }
+        if let Some(faceted) = faceted_shell(&triangles) {
+          shells.push(faceted);
+        }
+      }
+    }
+  }
+  let compressed: Vec<_> = shells.iter().map(|s| s.compress()).collect();
+  let models: out::StepModels<_, _, _> = compressed.iter().collect();
+  let step = out::CompleteStepDisplay::new(
+    models,
+    out::StepHeaderDescriptor {
+      file_name: format!("{}.step", name),
+      organization_system: "dactyl-xlcc".to_owned(),
+      ..Default::default()
+    },
+  )
+  .to_string();
+  std::fs::write(path, step)
+}
+
+/// A shell of planar triangles, with shared vertices and edges.
+fn faceted_shell(triangles: &[[[f32; 3]; 3]]) -> Option<Shell> {
+  let mut vertices: HashMap<[u32; 3], Vertex> = HashMap::new();
+  let mut edges: HashMap<([u32; 3], [u32; 3]), Edge> = HashMap::new();
+  let mut shell = Shell::new();
+  for t in triangles {
+    let keys: Vec<[u32; 3]> = t.iter().map(|p| [p[0].to_bits(), p[1].to_bits(), p[2].to_bits()]).collect();
+    for (k, p) in keys.iter().zip(t) {
+      vertices
+        .entry(*k)
+        .or_insert_with(|| builder::vertex(Point3::new(p[0] as f64, p[1] as f64, p[2] as f64)));
+    }
+    let wire: Wire = (0..3)
+      .map(|i| {
+        let (a, b) = (keys[i], keys[(i + 1) % 3]);
+        if let Some(e) = edges.get(&(b, a)) {
+          e.inverse()
+        } else {
+          let e = builder::line(&vertices[&a], &vertices[&b]);
+          edges.insert((a, b), e.clone());
+          e
+        }
+      })
+      .collect();
+    shell.push(builder::try_attach_plane(&[wire]).ok()?);
+  }
+  Some(shell)
+}
+
 /// Writes a zip archive with the given (name, contents) entries, deflated.
 /// The timestamps are fixed (1980-01-01), so the same input gives the same
 /// file.

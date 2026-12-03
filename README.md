@@ -78,11 +78,29 @@ The committed copies in `models/` are updated by hand: run `./build.sh`, check
 the files, then `cp out/* models/`. (`out/` itself is not tracked: the
 triangulation varies slightly from run to run.)
 
+### STEP files (for CAD)
+
+STEP files are not in `models/` (a case half is ~350 MB), but are easy to
+generate:
+
+```
+cargo build --release
+./target/release/dactyl-truck --out out --format step
+```
+
+This writes `out/*.step` in ~15 seconds. Each file holds the parts as
+separate, overlapping solid bodies (the convex pieces the case is built from,
+~6700 per case half), not one merged body; use your CAD program's union or
+combine command if you need a single body. Pieces made only of planes and
+straight edges are exact; pieces that were cut by a boolean (around the screw
+holes, the tray notch and above the thumb plate, and the bottom plates) are
+written as flat facets. For printing, use the 3MF or STL files instead.
+
 Other flags:
 
 * `--out DIR` – output directory (default: current directory)
-* `--format LIST` – `stl`, `3mf` or `stl,3mf` (default: `stl`; `build.sh`
-  writes both)
+* `--format LIST` – any of `stl`, `3mf` and `step`, comma separated
+  (default: `stl`; `build.sh` writes `stl,3mf`)
 * `--sanity` – run self-checks of the geometry primitives
 * `DACTYL_VERBOSE=1` – print details about handled boolean failures
 * `DACTYL_PREVIEW=1` – also write `preview_tray_left.stl` and

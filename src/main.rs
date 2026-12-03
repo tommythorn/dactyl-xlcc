@@ -299,14 +299,14 @@ fn main() {
     _ => ".".to_string(),
   };
   std::fs::create_dir_all(&out_dir).ok();
-  // `--format stl,3mf` picks the file formats (default: stl).
+  // `--format stl,3mf,step` picks the file formats (default: stl).
   let formats: Vec<String> = match args.iter().position(|a| a == "--format") {
     Some(i) if i + 1 < args.len() => args[i + 1].split(',').map(|f| f.trim().to_lowercase()).collect(),
     _ => vec!["stl".to_string()],
   };
   for f in &formats {
-    if f != "stl" && f != "3mf" {
-      eprintln!("unknown format {:?} (use stl, 3mf or stl,3mf)", f);
+    if f != "stl" && f != "3mf" && f != "step" {
+      eprintln!("unknown format {:?} (use stl, 3mf, step, or a list like stl,3mf,step)", f);
       std::process::exit(2);
     }
   }
@@ -318,6 +318,8 @@ fn main() {
       println!("writing {}", path);
       let result = if f == "3mf" {
         write_shells_3mf(&shells, &path, name)
+      } else if f == "step" {
+        write_shape_step(shape, &path, mirror, name)
       } else {
         write_shells_stl(&shells, &path)
       };
